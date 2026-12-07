@@ -9,7 +9,7 @@ Browser-based keyboard, video, and mouse control for Supermicro servers with leg
 - **Remote console.** Scaled video, keyboard and mouse input, and a keyboard panel for sending text and special keys.
 - **Shared viewing.** One controller across browser profiles, with read-only observers and explicit control handoff.
 - **Session recovery.** Renew an expired BMC login or reconnect after an established video session drops.
-- **OrbStack packaging.** Docker Compose with loopback ports and interactive credential prompts.
+- **Container-based setup.** Docker Compose with loopback ports and interactive credential prompts.
 - **Power and virtual media.** Power controls and virtual CD-ROM mounting over SMB.
 
 ## Tested Hardware
@@ -29,13 +29,13 @@ The ATEN iKVM protocol is used across many Supermicro generations (X7 through X1
 
 ## Quick Start
 
-### Docker Compose on OrbStack
+### Container-based setup
 
-From this checkout, using the OrbStack Docker context:
+With Docker and Docker Compose available, run these commands from the checkout. This setup was verified with OrbStack.
 
 ```sh
-docker --context orbstack compose build
-docker --context orbstack compose run --rm --service-ports viewer
+docker compose build
+docker compose run --rm --service-ports viewer
 ```
 
 Enter the BMC address, username, and password at the terminal prompts. Set
