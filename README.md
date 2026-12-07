@@ -1,16 +1,16 @@
 # supermicro-kvm-html5
 
-HTML5 replacement for Supermicro's legacy Java-based iKVM remote console. Full remote KVM (keyboard/video/mouse) in your browser — no Java required.
+Browser-based keyboard, video, and mouse control for Supermicro servers with legacy ATEN iKVM. It uses [noVNC](https://github.com/novnc/noVNC) with ATEN protocol support and runs without Java.
 
 ![License](https://img.shields.io/badge/license-MPL--2.0-blue)
 
 ## Features
 
-- **Remote Console** — Full graphical KVM via HTML5/WebSocket (based on [noVNC](https://github.com/novnc/noVNC) with ATEN protocol patches)
-- **Power Control** — Power on/off, reset, cycle, ACPI shutdown
-- **Virtual Media** — Mount ISO images as virtual CD-ROM (from local file or SMB share)
-- **Ctrl+Alt+Del** — Send special key combinations
-- **No Java** — Runs entirely in your browser
+- **Remote console.** Scaled video, keyboard and mouse input, and a keyboard panel for sending text and special keys.
+- **Shared viewing.** One controller across browser profiles, with read-only observers and explicit control handoff.
+- **Session recovery.** Renew an expired BMC login or reconnect after an established video session drops.
+- **OrbStack packaging.** Docker Compose with loopback ports and interactive credential prompts.
+- **Power and virtual media.** Power controls and virtual CD-ROM mounting over SMB.
 
 ## Tested Hardware
 
@@ -29,6 +29,26 @@ The ATEN iKVM protocol is used across many Supermicro generations (X7 through X1
 
 ## Quick Start
 
+### Docker Compose on OrbStack
+
+From this checkout, using the OrbStack Docker context:
+
+```sh
+docker --context orbstack compose build
+docker --context orbstack compose run --rm --service-ports viewer
+```
+
+Enter the BMC address, username, and password at the terminal prompts. Set
+`BMC_HOST` to skip the address prompt. The password does not echo, and Compose
+does not store it. Open <http://127.0.0.1:8080/> after the viewer starts. Keep
+the terminal open while using the viewer and press Ctrl+C to stop it.
+
+Compose publishes the web UI and WebSocket proxy on loopback ports `8080` and
+`6080`. The container enables `--local-browser-only`, `--https-only`, and
+`--legacy-tls`. The BMC HTTPS connection accepts self-signed certificates. Run
+the viewer on a trusted management network. Virtual media requires a separate
+SMB path that the BMC can reach.
+
 ### Requirements
 
 - Python 3.10+
@@ -38,7 +58,7 @@ The ATEN iKVM protocol is used across many Supermicro generations (X7 through X1
 ### Install & Run
 
 ```bash
-git clone https://github.com/mkrasselt1/supermicro-kvm-html5.git
+git clone https://github.com/rtgibbons/supermicro-kvm-html5.git
 cd supermicro-kvm-html5
 python -m pip install -r requirements.txt
 
@@ -60,27 +80,6 @@ chmod +x start.sh
 ./start.sh 192.0.2.11 ADMIN YOUR_PASSWORD
 ```
 
-### Docker Compose on OrbStack
-
-From this checkout, using the OrbStack Docker context:
-
-~~~sh
-docker --context orbstack compose build
-docker --context orbstack compose run --rm --service-ports viewer
-~~~
-
-Enter the BMC address and credentials at the terminal prompts. Set the optional
-BMC_HOST environment variable to skip the address prompt. The password does
-not echo, and Compose does not store it. Open <http://127.0.0.1:8080/> after the
-viewer starts. Keep the terminal open while using the viewer and press Ctrl+C
-to stop it.
-
-Compose publishes the web UI and WebSocket proxy on this Mac's loopback address.
-The container uses HTTPS with legacy TLS compatibility for the BMC connection
-and accepts the BMC's self-signed certificate. Use a trusted management network.
-This layout covers the remote console. The optional local ISO sharing service
-requires a separate SMB path that the BMC can reach.
-
 ## How It Works
 
 ```
@@ -96,6 +95,9 @@ Browser (noVNC) <--WebSocket--> Python Proxy <--TCP:5900--> BMC (ATEN iKVM)
 4. noVNC (patched with ATEN decoders) renders the remote screen in your browser
 5. Power control and virtual media use the BMC's CGI API
 
+The server assigns the controller and relays video from that browser to
+observers. It permits one KVM connection to the BMC at a time.
+
 ### ATEN Protocol Patches
 
 Standard noVNC doesn't support the ATEN iKVM protocol. This project adds:
@@ -105,6 +107,10 @@ Standard noVNC doesn't support the ATEN iKVM protocol. This project adds:
 - **HERMON decoder** — RGB555 subrect-based encoding for older Winbond/Renesas BMCs
 - **HID keycodes** — ATEN uses USB HID codes instead of X11 keysyms
 - **Custom message types** — Keepalive, session, video info messages that conflict with standard VNC message types
+
+The viewer keeps the last good picture through brief gaps in ATEN video,
+requests a full frame when the video mode changes, and polls faster after
+keyboard input. Visible key feedback can still lag on some firmware.
 
 ## Shared view and control handoff
 
@@ -120,12 +126,25 @@ browser profile. Leave the controlling tab open. Only that tab connects to the
 BMC and sends input. Select **Stop sharing** there to end the shared view.
 The shared view stays in the same browser profile on the same device.
 
+### Keyboard and reconnection
+
+Click the console to send keyboard input. If the browser intercepts a key or
+the video is slow to update, open **Keyboard**, enter printable US keyboard
+characters, and select **Type text**. Use the separate **Backspace** and
+**Send Enter** buttons when needed. **Type text** leaves the entry unsubmitted
+at the remote prompt.
+
+After an established video connection drops, the controlling browser attempts
+to reconnect automatically. If the BMC is still unavailable, wait for it to
+return, then select **Reconnect**. Sessions opened with a username and password
+can renew in the running viewer. An expired JNLP ticket requires a fresh file.
+
 ## Virtual Media
 
 Mount ISO images as a virtual CD-ROM visible to the server:
 
 1. Click **Virtual Media** in the toolbar
-2. Click **Browse...** and select an ISO file
+2. Click **Browse...** and select an ISO file on the machine running the viewer
 3. Click **Mount**
 
 The tool starts a minimal SMB server and tells the BMC to mount from it. The BMC must be able to reach your machine on the network (SMBv1, port 445 or 10445).
@@ -146,13 +165,14 @@ Options:
   --vnc-port PORT    BMC VNC port (default: 5900)
   --jnlp FILE        Use a downloaded .jnlp file instead of web auth
   --no-auth          Skip web auth, use credentials directly
+  --https-only       Require HTTPS login and disable HTTP fallback
+  --legacy-tls       Allow initial TLS connections to legacy OpenSSL servers
+  --local-browser-only  Restrict browser requests to localhost or 127.0.0.1
 ```
 
 ## Known Issues & Limitations
 
-- The BMC only allows one KVM session at a time
-- If the link drops or the session expires, wait for the BMC to become reachable, then select **Reconnect**. The viewer can renew sessions opened with a BMC username and password. If you started with a JNLP file, an expired ticket requires a fresh file.
-- The ATEN video decoder may produce visual artifacts in some screen modes
+- ATEN video can show artifacts in some screen modes. Keyboard feedback depends on when the BMC delivers the next usable frame.
 - Virtual media requires SMBv1 (the BMC's client is old)
 - Port 445 may be blocked by Windows' own SMB server (falls back to 10445)
 
@@ -162,9 +182,18 @@ This started as a weekend project to replace a broken Java applet. There's plent
 
 - **Test on more boards** — Report success/failure with your hardware
 - **Video quality** — The AST2100 decoder could be optimized
-- **Auto-reconnect** — Retry transient disconnects with backoff
 - **Direct ISO streaming** — Use the port 623 protocol instead of SMB
 - **TLS support** — Some newer BMCs require TLS-wrapped VNC
+
+Run the automated tests from the repository root after installing `requirements.txt`:
+
+```sh
+python -m unittest discover -s tests -q
+```
+
+The [upstream tracking issue](https://github.com/mkrasselt1/supermicro-kvm-html5/issues/2)
+links the four review groups and records what was verified on the X9SRL-F.
+OpenAI Codex implemented the fork changes under human oversight.
 
 ## Credits
 
